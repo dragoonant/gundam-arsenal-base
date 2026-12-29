@@ -1,0 +1,330 @@
+/* Gundam Arsenal Base — Mobile Suit Tactical Command Terminal (Rule 21, 24, 28, 29) */
+:root {
+  --bg-deep: #070e1a;
+  --bg-bezel: #0f1a2c;
+  --bg-panel: #14233a;
+  --bg-card: #0c1728;
+  --border-dim: rgba(56, 226, 255, 0.22);
+  --border-bright: rgba(56, 226, 255, 0.62);
+  --cyan: #2de2e6;
+  --amber: #ffb703;
+  --crimson: #ff3b5c;
+  --emerald: #22e58b;
+  --violet: #b56bff;
+  --climax: #ff6b2b;
+  --text-main: #edf5ff;
+  --text-muted: #8aa5c9;
+  --font-display: 'Rajdhani', 'Noto Sans JP', system-ui, sans-serif;
+  --font-jp: 'Noto Sans JP', 'Rajdhani', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+/* Rule 24: Mobile long-press never selects text, pops a callout, or flashes a highlight */
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--bg-deep);
+  color: var(--text-main);
+  font-family: var(--font-display);
+  overflow: hidden;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+input,
+textarea,
+select,
+[contenteditable='true'] {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+img,
+canvas {
+  -webkit-user-drag: none;
+}
+
+button {
+  touch-action: manipulation;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* Full-window responsive screens (Rule 28) */
+.screen-full {
+  position: fixed;
+  inset: 0;
+  width: 100dvw;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(45, 226, 230, 0.12), transparent 58%),
+    linear-gradient(180deg, #091324 0%, #050a14 100%);
+}
+
+.screen-scroll {
+  position: fixed;
+  inset: 0;
+  width: 100dvw;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(45, 226, 230, 0.14), transparent 55%),
+    radial-gradient(ellipse at 85% 95%, rgba(181, 107, 255, 0.12), transparent 50%),
+    linear-gradient(180deg, #091324 0%, #050a14 100%);
+}
+
+/* Chamfered tactical panel */
+.tac-panel {
+  background: linear-gradient(165deg, rgba(20, 35, 58, 0.94), rgba(9, 17, 30, 0.96));
+  border: 1px solid var(--border-dim);
+  border-radius: 10px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.tac-chamfer {
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+}
+
+.tac-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 7px;
+  border: 1px solid rgba(56, 226, 255, 0.35);
+  background: linear-gradient(180deg, rgba(20, 42, 72, 0.95), rgba(11, 24, 44, 0.95));
+  color: var(--text-main);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  transition: transform 0.12s ease, border-color 0.12s ease, filter 0.12s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tac-btn:hover:not(:disabled) {
+    border-color: var(--cyan);
+    filter: brightness(1.14);
+  }
+}
+
+.tac-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.tac-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.tac-btn-primary {
+  background: linear-gradient(135deg, #22d3ee, #0284c7);
+  border-color: #67e8f9;
+  color: #03111f;
+  box-shadow: 0 0 18px rgba(34, 211, 238, 0.32);
+}
+
+.tac-btn-amber {
+  background: linear-gradient(135deg, #ffb703, #ea580c);
+  border-color: #fde68a;
+  color: #160901;
+}
+
+.tac-btn-violet {
+  background: linear-gradient(135deg, #c084fc, #7c3aed);
+  border-color: #e9d5ff;
+  color: #fff;
+  box-shadow: 0 0 20px rgba(192, 132, 252, 0.45);
+}
+
+.tac-btn-crimson {
+  background: linear-gradient(135deg, #ff3b5c, #be123c);
+  border-color: #fda4af;
+  color: #fff;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Cabinet Layout Modes: Desktop, Mobile Portrait, Horizontal Duo Split */
+.cabinet-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+}
+
+.cabinet-body.split-horizontal {
+  flex-direction: row;
+}
+
+.cabinet-monitor-wrap {
+  position: relative;
+  flex: 1 1 60%;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid rgba(45, 226, 230, 0.35);
+  background: #050b16;
+  box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.7);
+}
+
+.cabinet-body.split-horizontal .cabinet-monitor-wrap {
+  flex: 1 1 56%;
+}
+
+.cabinet-reader-wrap {
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cabinet-body.split-horizontal .cabinet-reader-wrap {
+  flex: 0 0 44%;
+  max-width: 520px;
+  justify-content: space-between;
+}
+
+/* 5-Bay Physical Card Reader Dock */
+.reader-bays-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: clamp(4px, 0.8vw, 10px);
+  width: 100%;
+}
+
+.cabinet-body.split-horizontal .reader-bays-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.reader-slot-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #101e33 0%, #091221 100%);
+  border: 1.5px solid rgba(148, 163, 184, 0.25);
+  padding: 4px;
+  gap: 3px;
+  touch-action: none;
+  transition: transform 0.12s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .reader-slot-card:hover {
+    border-color: rgba(45, 226, 230, 0.72);
+    transform: translateY(-2px);
+  }
+}
+
+.reader-slot-card.is-selected {
+  border-color: var(--cyan);
+  box-shadow: 0 0 0 2px rgba(45, 226, 230, 0.28), 0 0 18px rgba(45, 226, 230, 0.35);
+}
+
+.reader-slot-card.is-active {
+  border-color: rgba(34, 229, 139, 0.7);
+}
+
+.reader-slot-card.is-repairing {
+  opacity: 0.65;
+  border-color: rgba(255, 59, 92, 0.55);
+}
+
+/* Subtle pulsing animation for Squad Rush & Climax */
+@keyframes pulseGlow {
+  0%, 100% {
+    box-shadow: 0 0 10px rgba(181, 107, 255, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 24px rgba(181, 107, 255, 0.95);
+  }
+}
+
+.pulse-rush {
+  animation: pulseGlow 1.1s ease-in-out infinite;
+}
+
+@keyframes fxSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.fx-banner-in {
+  animation: fxSlideIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Custom thin scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(7, 14, 26, 0.6);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(45, 226, 230, 0.35);
+  border-radius: 3px;
+}
+
+/* Responsive compact adjustments for phones */
+@media (max-width: 640px) {
+  .cabinet-body {
+    padding: 4px;
+    gap: 4px;
+  }
+  .reader-slot-card {
+    padding: 3px;
+  }
+  .hide-xs {
+    display: none !important;
+  }
+}
+
+@media (max-height: 460px) and (orientation: landscape) {
+  .cabinet-body {
+    flex-direction: row;
+    padding: 4px;
+  }
+  .cabinet-monitor-wrap {
+    flex: 1 1 56%;
+  }
+  .cabinet-reader-wrap {
+    flex: 0 0 44%;
+    max-width: 420px;
+  }
+  .reader-bays-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
