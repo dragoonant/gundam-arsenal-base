@@ -165,4 +165,46 @@ test.describe('Gundam Arsenal Base — E2E Verification Gates', () => {
     await page.getByTestId('open-card-terminal-btn').click();
     await expect(page.getByTestId('card-terminal-modal')).toBeVisible();
   });
+
+  test('v2.0.0 3D Arcade Battlefield: WebGL mount, Camera Presets, Quality Tier & 3D/2D Toggle', async ({ page }) => {
+    const consoleErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+    page.on('pageerror', (err) => consoleErrors.push(String(err)));
+
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto('/');
+    await page.getByTestId('start-battle-btn').click();
+    await expect(page.getByTestId('arcade-cabinet-screen')).toBeVisible();
+    await expect(page.getByTestId('battlefield-3d-host')).toBeVisible();
+    await expect(page.getByTestId('battlefield-canvas')).toBeVisible();
+    await expect(page.getByTestId('camera-bar-3d')).toBeVisible();
+
+    // Deploy 2 units & advance so 3D units + structures render
+    await page.evaluate(() => {
+      window.__gab?.dispatch({ type: 'DEPLOY_UNIT', side: 'player', slotIndex: 0, x: 25, y: 40 });
+      window.__gab?.dispatch({ type: 'DEPLOY_UNIT', side: 'player', slotIndex: 4, x: 26, y: 28 });
+      window.__gab?.advance(3);
+    });
+    await page.waitForTimeout(300);
+
+    // Cycle camera preset via UI button and check 3D stats
+    await page.getByTestId('cam-preset-dynamic').click();
+    await page.getByTestId('quality-cycle-btn').click();
+    const stats = await page.evaluate(() => window.__gab?.get3dStats?.() ?? null);
+    expect(stats).not.toBeNull();
+    expect(stats!.preset).toBe('dynamic');
+    expect(stats!.structures).toBeGreaterThanOrEqual(6);
+    expect(stats!.units).toBeGreaterThanOrEqual(2);
+
+    // Toggle 3D -> 2D -> 3D cleanly
+    await page.getByTestId('view-mode-btn').click();
+    await expect(page.getByTestId('camera-bar-3d')).toBeHidden();
+    await expect(page.getByTestId('battlefield-canvas')).toBeVisible();
+    await page.getByTestId('view-mode-btn').click();
+    await expect(page.getByTestId('camera-bar-3d')).toBeVisible();
+
+    expect(consoleErrors).toEqual([]);
+  });
 });

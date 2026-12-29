@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Box,
+  Camera,
   Columns2,
   FastForward,
   Film,
@@ -38,6 +40,9 @@ import {
   getFieldViewport,
   renderBattlefield,
 } from '../renderer/battlefieldRenderer';
+import { ArsenalBattlefield3D } from '../scene/ArsenalBattlefield3D';
+import { CameraPresetId } from '../scene/camera3d';
+import { QualityTier } from '../scene/quality';
 import { clearMatchSave, writeMatchSave } from '../state/storage';
 import {
   AIDifficulty,
@@ -89,9 +94,23 @@ declare global {
       advance: (seconds: number) => GameState;
       getState: () => GameState;
       dispatch: (cmd: Command) => GameState;
+      setViewMode: (m: '3d' | '2d') => void;
+      setCameraPreset: (p: CameraPresetId) => void;
+      triggerActionCut: (fx: number, fy: number, duration?: number) => void;
+      get3dStats: () => ReturnType<ArsenalBattlefield3D['getStats']> | null;
     };
   }
 }
+
+const CAMERA_PRESETS: Array<{ id: CameraPresetId; label: string }> = [
+  { id: 'commander', label: 'CMD' },
+  { id: 'dynamic', label: 'ACT' },
+  { id: 'lane_left', label: 'L-LANE' },
+  { id: 'lane_right', label: 'R-LANE' },
+  { id: 'overview', label: 'TOP' },
+];
+
+const QUALITY_ORDER: Array<QualityTier | 'auto'> = ['auto', 'high', 'medium', 'low'];
 
 export const ArcadeCabinetScreen: React.FC<ArcadeCabinetScreenProps> = ({
   playerDeck,
@@ -180,17 +199,125 @@ export const ArcadeCabinetScreen: React.FC<ArcadeCabinetScreenProps> = ({
   const [replayOpen, setReplayOpen] = useState(false);
   const [replayState, setReplayState] = useState<GameState | null>(null);
   const [replayRunning, setReplayRunning] = useState(false);
+  const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
+  const [cameraPreset, setCameraPreset] = useState<CameraPresetId>('commander');
+  const [qualityTier, setQualityTier] = useState<QualityTier | 'auto'>('auto');
+  const [loading3d, setLoading3d] = useState<{ loaded: number; total: number } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const monitorRef = useRef<HTMLDivElement | null>(null);
+  const host3dRef = useRef<HTMLDivElement | null>(null);
+  const bf3dRef = useRef<ArsenalBattlefield3D | null>(null);
+  const viewModeRef = useRef<'3d' | '2d'>('3d');
+  viewModeRef.current = viewMode;
   const playmatImgRef = useRef<HTMLImageElement | null>(null);
 
-  // Load optional generated playmat image for current stage
+  // Active pointers for Rule 27 3D mouse/touch camera navigation
+  const camDragRef = useRef<{
+    mode: 'none' | 'orbit' | 'pan' | 'tap';
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastY: number;
+    moved: boolean;
+    pointers: Map<number, { x: number; y: number }>;
+    lastPinchDist: number;
+    lastPinchAngle: number;
+  }>({
+    mode: 'none',
+    startX: 0,
+    startY: 0,
+    lastX: 0,
+    lastY: 0,
+    moved: false,
+    pointers: new Map(),
+    lastPinchDist: 0,
+    lastPinchAngle: 0,
+  });
+
+  // Load optional generated playmat image for 2D fallback mode
   useEffect(() => {
     const img = new Image();
     img.src = `./art/playmats/${stageId}.webp`;
     playmatImgRef.current = img;
   }, [stageId]);
+
+  // Persistent 3D Arcade Battlefield Engine lifecycle (1 WebGLRenderer per session; graceful 2D fallback)
+  useEffect(() => {
+    if (viewMode !== '3d') {
+      bf3dRef.current?.dispose();
+      bf3dRef.current = null;
+      setLoading3d(null);
+      return;
+    }
+    const host = host3dRef.current;
+    if (!host) return;
+
+    let engine: ArsenalBattlefield3D;
+    try {
+      const terrain = getStageById(stageId).terrain;
+      engine = new ArsenalBattlefield3D(host, terrain, qualityTier);
+      engine.setCameraPreset(cameraPreset);
+    } catch (err) {
+      console.warn('WebGL 3D battlefield unavailable — falling back to 2D canvas:', err);
+      setViewMode('2d');
+      return;
+    }
+
+    bf3dRef.current = engine;
+
+    const ro = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      const { width, height } = entry.contentRect;
+      if (width > 2 && height > 2) engine.resize(width, height);
+    });
+    ro.observe(host);
+
+    let alive = true;
+    setLoading3d({ loaded: 0, total: 1 });
+    engine
+      .preloadMatchModels(stateRef.current, (loaded, total) => {
+        if (!alive) return;
+        setLoading3d(loaded < total ? { loaded, total } : null);
+      })
+      .then(() => {
+        if (alive) setLoading3d(null);
+      })
+      .catch(() => {
+        if (alive) setLoading3d(null);
+      });
+
+    return () => {
+      alive = false;
+      ro.disconnect();
+      engine.dispose();
+      if (bf3dRef.current === engine) bf3dRef.current = null;
+    };
+    // Intentionally mount once per viewMode switch; quality & preset update dynamically below
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewMode]);
+
+  useEffect(() => {
+    bf3dRef.current?.setCameraPreset(cameraPreset);
+  }, [cameraPreset]);
+
+  useEffect(() => {
+    bf3dRef.current?.setQuality(qualityTier);
+  }, [qualityTier]);
+
+  // Rule 27: Mouse wheel zoom on 3D battlefield monitor (non-passive so page doesn't scroll)
+  useEffect(() => {
+    const el = monitorRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (viewModeRef.current !== '3d' || !bf3dRef.current) return;
+      e.preventDefault();
+      bf3dRef.current.cameraCtrl.zoom(e.deltaY);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
 
   const persistSave = useCallback(
     (st: GameState) => {
@@ -329,6 +456,15 @@ export const ArcadeCabinetScreen: React.FC<ArcadeCabinetScreenProps> = ({
         setGameState(st);
         return st;
       },
+      setViewMode: (m: '3d' | '2d') => setViewMode(m),
+      setCameraPreset: (p: CameraPresetId) => {
+        setCameraPreset(p);
+        bf3dRef.current?.setCameraPreset(p);
+      },
+      triggerActionCut: (fx: number, fy: number, duration = 2.2) => {
+        bf3dRef.current?.cameraCtrl.triggerActionCut(fx, fy, duration, 28);
+      },
+      get3dStats: () => bf3dRef.current?.getStats() ?? null,
     };
     return () => {
       delete window.__gab;
@@ -365,29 +501,37 @@ export const ArcadeCabinetScreen: React.FC<ArcadeCabinetScreenProps> = ({
         }
       }
 
-      // Draw 2.5D Battlefield Canvas at devicePixelRatio
-      const canvas = canvasRef.current;
-      const host = monitorRef.current;
-      if (canvas && host) {
-        const dpr = Math.min(2, window.devicePixelRatio || 1);
-        const w = host.clientWidth;
-        const h = host.clientHeight;
-        if (w > 0 && h > 0) {
-          if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-            canvas.width = Math.round(w * dpr);
-            canvas.height = Math.round(h * dpr);
-          }
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            ctx.save();
-            ctx.scale(dpr, dpr);
-            renderBattlefield(ctx, w, h, stateRef.current, {
-              selectedSlot,
-              dragPreview,
-              lang,
-              playmatImg: playmatImgRef.current,
-            });
-            ctx.restore();
+      // Render 3D Arcade Battlefield OR 2D Tactical Fallback Canvas
+      if (viewModeRef.current === '3d' && bf3dRef.current) {
+        bf3dRef.current.syncAndRender(dtSec, stateRef.current, {
+          selectedSlot,
+          dragPreview,
+          lang,
+        });
+      } else {
+        const canvas = canvasRef.current;
+        const host = monitorRef.current;
+        if (canvas && host) {
+          const dpr = Math.min(2, window.devicePixelRatio || 1);
+          const w = host.clientWidth;
+          const h = host.clientHeight;
+          if (w > 0 && h > 0) {
+            if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+              canvas.width = Math.round(w * dpr);
+              canvas.height = Math.round(h * dpr);
+            }
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+              ctx.save();
+              ctx.scale(dpr, dpr);
+              renderBattlefield(ctx, w, h, stateRef.current, {
+                selectedSlot,
+                dragPreview,
+                lang,
+                playmatImg: playmatImgRef.current,
+              });
+              ctx.restore();
+            }
           }
         }
       }
@@ -453,6 +597,14 @@ export const ArcadeCabinetScreen: React.FC<ArcadeCabinetScreenProps> = ({
     }
   }, [drillProgress, drillId, onDrillCompleted]);
 
+  const screenToField = useCallback((clientX: number, clientY: number, rect: DOMRect): { x: number; y: number } | null => {
+    if (viewModeRef.current === '3d' && bf3dRef.current) {
+      return bf3dRef.current.cameraCtrl.unprojectScreenToField(clientX, clientY, rect);
+    }
+    const vp = getFieldViewport(rect.width, rect.height);
+    return canvasToField(clientX - rect.left, clientY - rect.top, vp);
+  }, []);
+
   // Synchronous Drag-to-Deploy from Virtual Card Reader onto Battlefield (KB gotcha: attach window listeners inside start!)
   const handleStartDeployDrag = useCallback(
     (slotIndex: number, startClientX: number, startClientY: number) => {
@@ -463,8 +615,9 @@ export const ArcadeCabinetScreen: React.FC<ArcadeCabinetScreenProps> = ({
         if (cx < rect.left || cx > rect.right || cy < rect.top || cy > rect.bottom) {
           return null;
         }
-        const vp = getFieldViewport(rect.width, rect.height);
-        const { x, y } = canvasToField(cx - rect.left, cy - rect.top, vp);
+        const pt = screenToField(cx, cy, rect);
+        if (!pt) return null;
+        const { x, y } = pt;
         const valid = canDeployUnit(stateRef.current, 'player', slotIndex, x, y).ok;
         return { slotIndex, fieldX: x, fieldY: y, valid };
       };
@@ -506,16 +659,115 @@ export const ArcadeCabinetScreen: React.FC<ArcadeCabinetScreenProps> = ({
       window.addEventListener('pointerup', onEnd);
       window.addEventListener('pointercancel', onCancel);
     },
-    [enqueueCommand, lang, showToast]
+    [enqueueCommand, lang, screenToField, showToast]
   );
 
-  // Tap on battlefield: select active unit OR deploy selected ready unit there (great for one-handed phone play!)
-  const handleMonitorTap = (e: React.PointerEvent) => {
+  // Rule 27: Mouse & Touch 3D camera controls (right-drag orbit, middle-drag pan, 2-finger pinch/twist) + Tap-to-Deploy
+  const handleMonitorPointerDown = (e: React.PointerEvent) => {
     const host = monitorRef.current;
     if (!host || gameState.spDuel?.active) return;
+
+    const drag = camDragRef.current;
+    drag.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (viewModeRef.current === '3d' && bf3dRef.current) {
+      if (e.button === 1) {
+        e.preventDefault();
+        drag.mode = 'pan';
+      } else if (e.button === 2 || (e.button === 0 && e.shiftKey)) {
+        e.preventDefault();
+        drag.mode = 'orbit';
+      } else if (drag.pointers.size === 2) {
+        const pts = [...drag.pointers.values()];
+        drag.lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        drag.lastPinchAngle = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
+        drag.mode = 'orbit';
+        drag.moved = true;
+      } else {
+        drag.mode = 'tap';
+      }
+      drag.startX = e.clientX;
+      drag.startY = e.clientY;
+      drag.lastX = e.clientX;
+      drag.lastY = e.clientY;
+      drag.moved = drag.pointers.size >= 2;
+      return;
+    }
+
+    // 2D direct tap-to-deploy
     const rect = host.getBoundingClientRect();
-    const vp = getFieldViewport(rect.width, rect.height);
-    const { x, y } = canvasToField(e.clientX - rect.left, e.clientY - rect.top, vp);
+    const pt = screenToField(e.clientX, e.clientY, rect);
+    if (!pt) return;
+    const { x, y } = pt;
+    if (selectedSlot !== null) {
+      const unit = stateRef.current.units.find((u) => u.side === 'player' && u.slotIndex === selectedSlot);
+      if (unit && unit.status === 'ready') {
+        const check = canDeployUnit(stateRef.current, 'player', selectedSlot, x, y);
+        if (check.ok) {
+          enqueueCommand({ type: 'DEPLOY_UNIT', side: 'player', slotIndex: selectedSlot, x, y });
+          return;
+        }
+        showToast(bi(check.reasonJp, check.reasonEn, lang));
+      }
+    }
+  };
+
+  const handleMonitorPointerMove = (e: React.PointerEvent) => {
+    const drag = camDragRef.current;
+    if (!drag.pointers.has(e.pointerId)) return;
+    drag.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (viewModeRef.current !== '3d' || !bf3dRef.current) return;
+
+    if (drag.pointers.size === 2) {
+      const pts = [...drag.pointers.values()];
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const angle = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
+      if (drag.lastPinchDist > 0) {
+        bf3dRef.current.cameraCtrl.zoom((drag.lastPinchDist - dist) * 3.2);
+      }
+      const dAngle = angle - drag.lastPinchAngle;
+      if (Math.abs(dAngle) < 0.8) {
+        bf3dRef.current.cameraCtrl.orbit(dAngle * 140, 0);
+      }
+      drag.lastPinchDist = dist;
+      drag.lastPinchAngle = angle;
+      drag.moved = true;
+      return;
+    }
+
+    const dx = e.clientX - drag.lastX;
+    const dy = e.clientY - drag.lastY;
+    drag.lastX = e.clientX;
+    drag.lastY = e.clientY;
+
+    if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 8) {
+      drag.moved = true;
+    }
+
+    if (drag.mode === 'orbit') {
+      bf3dRef.current.cameraCtrl.orbit(dx, dy);
+    } else if (drag.mode === 'pan') {
+      bf3dRef.current.cameraCtrl.pan(dx, dy);
+    }
+  };
+
+  const handleMonitorPointerUp = (e: React.PointerEvent) => {
+    const drag = camDragRef.current;
+    const wasTap = drag.mode === 'tap' && !drag.moved && drag.pointers.size === 1;
+    drag.pointers.delete(e.pointerId);
+    if (drag.pointers.size === 0) {
+      drag.mode = 'none';
+      drag.lastPinchDist = 0;
+    }
+
+    if (!wasTap || viewModeRef.current !== '3d' || gameState.spDuel?.active) return;
+    const host = monitorRef.current;
+    if (!host) return;
+    const rect = host.getBoundingClientRect();
+    const pt = screenToField(e.clientX, e.clientY, rect);
+    if (!pt) return;
+    const { x, y } = pt;
 
     if (selectedSlot !== null) {
       const unit = stateRef.current.units.find((u) => u.side === 'player' && u.slotIndex === selectedSlot);
@@ -542,6 +794,15 @@ export const ArcadeCabinetScreen: React.FC<ArcadeCabinetScreenProps> = ({
       else if (e.code === 'Digit5') setSelectedSlot(4);
       else if (e.code === 'KeyP') setPaused((p) => !p);
       else if (e.code === 'KeyL') setLogOpen((o) => !o);
+      else if (e.code === 'KeyV') {
+        setCameraPreset((cur) => {
+          const idx = CAMERA_PRESETS.findIndex((p) => p.id === cur);
+          return CAMERA_PRESETS[(idx + 1) % CAMERA_PRESETS.length].id;
+        });
+      } else if (e.code === 'KeyC') {
+        setCameraPreset('commander');
+        bf3dRef.current?.setCameraPreset('commander');
+      }
       else if (e.code === 'KeyT') enqueueCommand({ type: 'USE_TACTICS', side: 'player', slot: 'main' });
       else if (e.code === 'KeyY') enqueueCommand({ type: 'USE_TACTICS', side: 'player', slot: 'sub' });
       else if (e.code === 'KeyG') enqueueCommand({ type: 'ACTIVATE_SQUAD_RUSH', side: 'player' });
@@ -631,6 +892,7 @@ export const ArcadeCabinetScreen: React.FC<ArcadeCabinetScreenProps> = ({
     finishedReportedRef.current = false;
     drillReportedRef.current = false;
     lastSoundSeqRef.current = 0;
+    bf3dRef.current?.resetForMatch();
     setMatchNonce((n) => n + 1);
     setGameState(fresh.state);
     setPaused(false);
@@ -755,6 +1017,23 @@ export const ArcadeCabinetScreen: React.FC<ArcadeCabinetScreenProps> = ({
 
           <button
             type="button"
+            data-testid="view-mode-btn"
+            className="tac-btn"
+            style={{
+              minHeight: 30,
+              padding: '2px 7px',
+              fontSize: 11,
+              borderColor: viewMode === '3d' ? '#2de2e6' : undefined,
+              color: viewMode === '3d' ? '#67e8f9' : undefined,
+            }}
+            onClick={() => setViewMode((m) => (m === '3d' ? '2d' : '3d'))}
+            aria-label="Toggle 3D Arcade / 2D Tactical View"
+          >
+            <Box size={13} /> {viewMode.toUpperCase()}
+          </button>
+
+          <button
+            type="button"
             data-testid="lang-toggle-btn"
             className="tac-btn"
             style={{ minHeight: 30, padding: '2px 7px', fontSize: 11 }}
@@ -872,14 +1151,120 @@ export const ArcadeCabinetScreen: React.FC<ArcadeCabinetScreenProps> = ({
         </div>
       )}
 
-      {/* Main Cabinet Split Body: 2.5D Battlefield Monitor + Virtual 5-Bay Card Reader */}
+      {/* Main Cabinet Split Body: 3D Arcade Battlefield Monitor + Virtual 5-Bay Card Reader */}
       <div className={`cabinet-body ${splitClass}`}>
-        <div ref={monitorRef} className="cabinet-monitor-wrap" onPointerDown={handleMonitorTap}>
-          <canvas
-            ref={canvasRef}
-            data-testid="battlefield-canvas"
-            style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none' }}
-          />
+        <div
+          ref={monitorRef}
+          className="cabinet-monitor-wrap"
+          onPointerDown={handleMonitorPointerDown}
+          onPointerMove={handleMonitorPointerMove}
+          onPointerUp={handleMonitorPointerUp}
+          onPointerCancel={handleMonitorPointerUp}
+          onContextMenu={(e) => {
+            if (viewMode === '3d') e.preventDefault();
+          }}
+        >
+          {viewMode === '3d' ? (
+            <div
+              ref={host3dRef}
+              data-testid="battlefield-3d-host"
+              style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
+            />
+          ) : (
+            <canvas
+              ref={canvasRef}
+              data-testid="battlefield-canvas"
+              style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none' }}
+            />
+          )}
+
+          {/* Compact 3D Arcade Camera & Quality Control Strip */}
+          {viewMode === '3d' && (
+            <div
+              data-testid="camera-bar-3d"
+              onPointerDown={(e) => e.stopPropagation()}
+              style={{
+                position: 'absolute',
+                top: 8,
+                left: 8,
+                zIndex: 25,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 4,
+                flexWrap: 'wrap',
+                padding: '3px 6px',
+                borderRadius: 6,
+                background: 'rgba(6, 14, 28, 0.78)',
+                border: '1px solid rgba(45, 226, 230, 0.32)',
+                backdropFilter: 'blur(4px)',
+              }}
+            >
+              <Camera size={12} color="#67e8f9" />
+              {CAMERA_PRESETS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  data-testid={`cam-preset-${p.id}`}
+                  onClick={() => setCameraPreset(p.id)}
+                  style={{
+                    background: cameraPreset === p.id ? 'rgba(45, 226, 230, 0.25)' : 'transparent',
+                    border: `1px solid ${cameraPreset === p.id ? '#2de2e6' : 'rgba(138, 165, 201, 0.28)'}`,
+                    color: cameraPreset === p.id ? '#e0f7ff' : '#94a3b8',
+                    borderRadius: 4,
+                    padding: '2px 6px',
+                    fontSize: 10,
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    letterSpacing: '0.04em',
+                  }}
+                >
+                  {p.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                data-testid="quality-cycle-btn"
+                onClick={() =>
+                  setQualityTier((q) => QUALITY_ORDER[(QUALITY_ORDER.indexOf(q) + 1) % QUALITY_ORDER.length])
+                }
+                style={{
+                  background: 'rgba(255, 183, 3, 0.14)',
+                  border: '1px solid rgba(255, 183, 3, 0.45)',
+                  color: '#fde68a',
+                  borderRadius: 4,
+                  padding: '2px 6px',
+                  fontSize: 10,
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  marginLeft: 2,
+                }}
+              >
+                GFX:{qualityTier.toUpperCase()}
+              </button>
+            </div>
+          )}
+
+          {/* Rule 26: 3D Unit Model Preload Indicator */}
+          {loading3d && viewMode === '3d' && (
+            <div
+              style={{
+                position: 'absolute',
+                bottom: 10,
+                left: 10,
+                zIndex: 26,
+                background: 'rgba(6, 14, 28, 0.85)',
+                border: '1px solid rgba(45, 226, 230, 0.5)',
+                color: '#67e8f9',
+                padding: '3px 9px',
+                borderRadius: 5,
+                fontSize: 10.5,
+                fontWeight: 800,
+                pointerEvents: 'none',
+              }}
+            >
+              LOADING 3D UNITS {loading3d.loaded}/{loading3d.total}
+            </div>
+          )}
 
           {/* Toast Feedback */}
           {toast && (

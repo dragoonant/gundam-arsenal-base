@@ -1,4 +1,4 @@
 export const RELEASE = {
-  version: '1.0.0',
-  title: 'Full 1:1 Arcade Edition',
+  version: '2.0.0',
+  title: 'Arcade 3D Graphics Overhaul',
 } as const;
