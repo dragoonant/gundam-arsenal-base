@@ -1,0 +1,106 @@
+{
+  "generatedAt": "2026-12-29T12:26:50.802Z",
+  "count": 20,
+  "models": {
+    "ms_rx78_2": {
+      "path": "models/ms/ms_rx78_2.glb",
+      "kind": "ms",
+      "bytes": 161324
+    },
+    "ms_char_zaku": {
+      "path": "models/ms/ms_char_zaku.glb",
+      "kind": "ms",
+      "bytes": 152788
+    },
+    "ms_guncannon": {
+      "path": "models/ms/ms_guncannon.glb",
+      "kind": "ms",
+      "bytes": 153672
+    },
+    "ms_gouf_custom": {
+      "path": "models/ms/ms_gouf_custom.glb",
+      "kind": "ms",
+      "bytes": 147528
+    },
+    "ms_nu_gundam": {
+      "path": "models/ms/ms_nu_gundam.glb",
+      "kind": "ms",
+      "bytes": 146884
+    },
+    "ms_sazabi": {
+      "path": "models/ms/ms_sazabi.glb",
+      "kind": "ms",
+      "bytes": 150132
+    },
+    "ms_unicorn": {
+      "path": "models/ms/ms_unicorn.glb",
+      "kind": "ms",
+      "bytes": 159072
+    },
+    "ms_strike_freedom": {
+      "path": "models/ms/ms_strike_freedom.glb",
+      "kind": "ms",
+      "bytes": 165884
+    },
+    "ms_destiny": {
+      "path": "models/ms/ms_destiny.glb",
+      "kind": "ms",
+      "bytes": 146988
+    },
+    "ms_00_raiser": {
+      "path": "models/ms/ms_00_raiser.glb",
+      "kind": "ms",
+      "bytes": 160048
+    },
+    "ms_dynames": {
+      "path": "models/ms/ms_dynames.glb",
+      "kind": "ms",
+      "bytes": 150044
+    },
+    "ms_wing_zero": {
+      "path": "models/ms/ms_wing_zero.glb",
+      "kind": "ms",
+      "bytes": 172828
+    },
+    "ms_deathscythe": {
+      "path": "models/ms/ms_deathscythe.glb",
+      "kind": "ms",
+      "bytes": 149128
+    },
+    "ms_barbatos_rex": {
+      "path": "models/ms/ms_barbatos_rex.glb",
+      "kind": "ms",
+      "bytes": 168888
+    },
+    "ms_aerial_rebuild": {
+      "path": "models/ms/ms_aerial_rebuild.glb",
+      "kind": "ms",
+      "bytes": 160924
+    },
+    "ms_god_gundam": {
+      "path": "models/ms/ms_god_gundam.glb",
+      "kind": "ms",
+      "bytes": 178740
+    },
+    "struct_base_ally": {
+      "path": "models/structure/struct_base_ally.glb",
+      "kind": "structure",
+      "bytes": 133476
+    },
+    "struct_base_enemy": {
+      "path": "models/structure/struct_base_enemy.glb",
+      "kind": "structure",
+      "bytes": 127640
+    },
+    "struct_ship_ally": {
+      "path": "models/structure/struct_ship_ally.glb",
+      "kind": "structure",
+      "bytes": 145052
+    },
+    "struct_ship_enemy": {
+      "path": "models/structure/struct_ship_enemy.glb",
+      "kind": "structure",
+      "bytes": 109380
+    }
+  }
+}
